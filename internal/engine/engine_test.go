@@ -1856,3 +1856,75 @@ pos = ["2"]
 		t.Fatalf("flow settled on profile %d, want 0 once the host was learned", f.ProfileIdx)
 	}
 }
+
+const unknownProtoGated = `
+name = "unknown-gate"
+[[profile]]
+name = "p"
+[profile.filter]
+proto = "tcp"
+ports = ["443"]
+[[profile.ops]]
+op = "multisplit"
+pos = ["2"]
+`
+
+const unknownProtoAny = `
+name = "unknown-any"
+[[profile]]
+name = "p"
+[profile.filter]
+proto = "tcp"
+ports = ["443"]
+[[profile.ops]]
+op = "multisplit"
+pos = ["2"]
+any_protocol = true
+`
+
+// TestUnknownProtocolRequiresAnyProtocol pins nfqws' --dpi-desync-any-protocol
+// gate: encrypted application data of a connection whose ClientHello was never
+// observed (opened before the daemon started, or evicted from the flow table)
+// must pass untouched unless the profile opted into any_protocol. Without this
+// gate an ipset-only profile matches such a flow and splits/fakes live data,
+// resetting the connection.
+func TestUnknownProtocolRequiresAnyProtocol(t *testing.T) {
+	cli, srv := mustAddr(t, "192.0.2.10"), mustAddr(t, "198.51.100.7")
+	appData := []byte{0x17, 0x03, 0x03, 0x00, 0x10, 0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 7, 8}
+
+	t.Run("gated_by_default", func(t *testing.T) {
+		e := New(loadInline(t, unknownProtoGated), desync.FullCaps(), desync.FakeSet{})
+		p := mkPkt(t, pktSpec{src: cli, dst: srv, sport: 41000, dport: 443, seq: 5000, ack: 1, payload: appData})
+		plan, err := e.OnTCP(p)
+		if err != nil {
+			t.Fatalf("OnTCP: %v", err)
+		}
+		if hasSegs(plan) || (plan != nil && plan.DropOriginal) {
+			t.Fatalf("plan = %+v, want unknown application data forwarded untouched", plan)
+		}
+	})
+
+	t.Run("any_protocol_runs", func(t *testing.T) {
+		e := New(loadInline(t, unknownProtoAny), desync.FullCaps(), desync.FakeSet{})
+		p := mkPkt(t, pktSpec{src: cli, dst: srv, sport: 41001, dport: 443, seq: 5000, ack: 1, payload: appData})
+		plan, err := e.OnTCP(p)
+		if err != nil {
+			t.Fatalf("OnTCP: %v", err)
+		}
+		if !hasSegs(plan) {
+			t.Fatalf("plan = %+v, want desync with any_protocol = true", plan)
+		}
+	})
+
+	t.Run("known_tls_still_runs", func(t *testing.T) {
+		e := New(loadInline(t, unknownProtoGated), desync.FullCaps(), desync.FakeSet{})
+		p := mkPkt(t, pktSpec{src: cli, dst: srv, sport: 41002, dport: 443, seq: 5000, ack: 1, payload: tlsHello("a.example")})
+		plan, err := e.OnTCP(p)
+		if err != nil {
+			t.Fatalf("OnTCP: %v", err)
+		}
+		if !hasSegs(plan) {
+			t.Fatalf("plan = %+v, want recognised TLS to run without any_protocol", plan)
+		}
+	})
+}

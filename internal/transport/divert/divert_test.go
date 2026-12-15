@@ -1004,7 +1004,8 @@ func splitStrategy(t *testing.T) *strategy.Strategy {
 			Ops: []strategy.CompiledOp{{
 				Op: op,
 				Params: desync.OpParams{
-					SplitPos: []desync.PosSpec{{Marker: proto.MarkerAbs, Offset: 2}},
+					AnyProtocol: true,
+					SplitPos:    []desync.PosSpec{{Marker: proto.MarkerAbs, Offset: 2}},
 				},
 			}},
 		}},

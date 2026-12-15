@@ -1,1 +1,7 @@
 203.0.113.113/32
+# OpenCode (chat/agent service): Cloudflare anycast addresses reachable from
+# opencode.ai. Excluded at IP level as well, because a flow opened before the
+# daemon started (or evicted from the flow table while idle) has no SNI and
+# would otherwise match ipset-all.txt (8.0.0.0/9) and get desynced mid-stream.
+8.47.69.0/32
+8.6.112.0/32

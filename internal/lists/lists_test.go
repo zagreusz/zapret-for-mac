@@ -500,8 +500,10 @@ func TestCIDRSetEmptyFileMeansAny(t *testing.T) {
 
 func TestCIDRSetSentinelIsNone(t *testing.T) {
 	// flowseal writes exactly this into ipset-exclude-user.txt for "none".
+	// This fork ships real exclusions there, so exercise the sentinel with a
+	// dedicated file instead of the repository copy.
 	s := NewCIDRSet()
-	if err := s.LoadFile(repoList(t, "ipset-exclude-user.txt")); err != nil {
+	if err := s.LoadFile(tempList(t, "ipset-exclude-user.txt", "203.0.113.113/32\n")); err != nil {
 		t.Fatalf("LoadFile: %v", err)
 	}
 	if !s.IsNone() {
@@ -523,12 +525,14 @@ func TestCIDRSetSentinelIsNone(t *testing.T) {
 		}
 	}
 
-	// Merged with a real list it is no longer the "none" state.
+	// Merged with a real list it is no longer the "none" state. The repo copy
+	// of ipset-exclude-user.txt now carries real exclusions, so use a temp file
+	// for the sentinel half of the merge.
 	m := NewCIDRSet()
 	if err := m.LoadFile(repoList(t, "ipset-exclude.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.LoadFile(repoList(t, "ipset-exclude-user.txt")); err != nil {
+	if err := m.LoadFile(tempList(t, "ipset-exclude-user.txt", "203.0.113.113/32\n")); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.Len(); got != 12 {

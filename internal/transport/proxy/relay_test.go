@@ -952,6 +952,7 @@ proto = "tcp"
 [[profile.ops]]
 op = "multisplit"
 pos = ["2", "5"]
+any_protocol = true
 `
 
 // blockStrategy drops every TCP request.
