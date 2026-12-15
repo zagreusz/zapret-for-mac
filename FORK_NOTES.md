@@ -71,6 +71,11 @@ Go: 1.27.5 (Homebrew, `/opt/homebrew/bin`).
 - **Тест:** `TestUnknownProtocolRequiresAnyProtocol` в `internal/engine/engine_test.go` (gated/any_protocol/known TLS). Поправлены тестовые стратегии в `divert_test.go`/`relay_test.go` (добавлен `any_protocol = true`, т.к. они шлют синтетический неизвестный payload) и `lists_test.go` (sentinel-тест использует временный файл вместо репозиторного `ipset-exclude-user.txt`). `CGO_ENABLED=0 go test ./...` — все пакеты `ok`.
 - **Цена:** для «старых» потоков без наблюдаемого ClientHello desync не применяется — это компромисс в пользу стабильности; новые соединения (после включения демона) классифицируются по SNI и десинкаются как обычно.
 
+### F-14 — `zaprctl use`/`make install` печатают «datapath is not running» во время рестарта — OPEN (косметика)
+- **Симптом:** сразу после `make install` и `sudo zaprctl use general-alt4` вывод: `datapath restarting ... ! the datapath is not running, so this takes effect when it starts (zaprctl start)`. Через секунду `zaprctl status` показывает `datapath running`, в логе `datapath divert is running`.
+- **Причина:** `use` меняет стратегию и перезапускает datapath асинхронно; CLI проверяет статус до завершения рестарта и печатает ложное предупреждение. На работу не влияет.
+- **План:** в `zaprctl use`/`install` трактовать состояние `restarting` как штатное и не советовать `zaprctl start`.
+
 ### F-12 — дефолт `cloud-gaming` не работает для YouTube на сети пользователя — FIXED (выбором стратегии)
 - **Симптом:** `zaprctl test` с `cloud-gaming`: `youtube.com`, `youtubei api`, `googlevideo` — timeout (0 ms); `i.ytimg.com`, `youtu.be`, Discord, Google, Cloudflare — ok.
 - **Причина:** профиль p4 `cloud-gaming` для `list-google.txt` использует `fake (fooling=ts)` + `hostfakesplit (fooling=ts)`; на этом провайдере не срабатывает.
