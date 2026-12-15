@@ -42,6 +42,16 @@ Go: 1.27.5 (Homebrew, `/opt/homebrew/bin`).
 - **Где:** `divert.go:171` — `utun *utunHandle // legacy field kept for on-disk/API compatibility; unused by pflog transport`.
 - **План:** вычистить при рефакторинге, если нет внешних потребителей.
 
+### F-08 — после `zaprctl probe` остаётся «foreign pf anchor zapret-mac-probe» — OPEN
+- **Симптом:** `zaprctl status` и лог демона предупреждают: `foreign pf anchors present ...: zapret-mac-probe`; при этом `/etc/pf.conf` чистый (в нём нет упоминаний zapret), а probe в стадии 10 отчитался об успешной чистке.
+- **Вероятная причина:** `pfctl -a zapret-mac-probe -F all` очищает правила, но сам anchor остаётся в списке живых анкоров (`liveAnchors`), и `Preflight` не отличает пустой остаточный анкор от чужого. Либо одно из правил probe остаётся в живом ruleset.
+- **План:** проверить `pfctl -s Anchors` до/после probe, чистить/удалять анкор (или игнорировать пустые), поправить `Preflight`.
+
+### F-09 — дефолтная `cloud-gaming` не обходит YouTube на сети пользователя — OPEN (наблюдение)
+- **Симптом (macOS 27.0.1, сеть пользователя):** при активной `cloud-gaming` Discord (текст + голос) работал, YouTube — нет; часть соединений (в т.ч. чат с AI-сервисом) рвалась. При этом счётчики: flows 162, matched 67, desync fired 444, errors 0, dropped 444 (= in−out), деградаций нет.
+- **Гипотезы:** (1) конкретная стратегия ALT3+Game не подходит под ТСПУ/провайдера для YouTube — нужен `autopick`/другая стратегия; (2) одновременно активен Tailscale exit node (`utun9` default route), а pflog-перехват ограничен `on en0` — трафик YouTube в него не попадал; (3) QUIC UDP/443 не блокируется и YouTube идёт по нему.
+- **План:** воспроизвести после переустановки с выключенным Tailscale exit node, прогнать `zaprctl test`, `zaprctl autopick`, проверить с `--block-quic`; выяснить причину обрыва AI-сервиса (какой профиль/list сработал).
+
 ---
 
 ## 2. Результаты проверок на этой машине
