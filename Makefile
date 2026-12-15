@@ -68,7 +68,7 @@ probe: $(BIN)/zaprctl
 
 # ---- install ----------------------------------------------------------------
 install: build
-	sudo install -d -m 0755 "$(LIBEXEC)" "$(DATADIR)" "$(DATADIR)/lists" "$(DATADIR)/fakes" "$(DATADIR)/strategies"
+	sudo install -d -m 0755 "$(PREFIX)/bin" "$(LIBEXEC)" "$(DATADIR)" "$(DATADIR)/lists" "$(DATADIR)/fakes" "$(DATADIR)/strategies"
 	sudo install -m 0755 $(BIN)/zapretd "$(LIBEXEC)/zapretd"
 	sudo install -m 0755 $(BIN)/zaprctl "$(PREFIX)/bin/zaprctl"
 	sudo install -m 0644 lists/*.txt "$(DATADIR)/lists/"

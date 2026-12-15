@@ -1,0 +1,69 @@
+# FORK_NOTES — журнал багов, фиксов и решений форка
+
+Форк: `zagreusz/zapret-for-mac` от `naladwepo/zapret-for-mac` (upstream HEAD `763790e`, tag `v0.2.0`).
+Машина разработки/тестов: MacBook Air, macOS 27.0.1 (Darwin 27.0.0, build 26A434), arm64, SIP on.
+Go: 1.27.5 (Homebrew, `/opt/homebrew/bin`).
+
+Статусы: **FIXED** — исправлено в этом форке; **OPEN** — воспроизведено/подтверждено, не исправлено; **DOC** — расхождение документации; **PLAN** — задача нашей версии.
+
+---
+
+## 1. Баги апстрима
+
+### F-01 — `make install` падает на свежем macOS без `/usr/local/bin` — FIXED
+- **Симптом:** `install: /usr/local/bin/INS@lqj6ZM: No such file or directory`, `make: *** [install] Error 71`.
+- **Причина:** `Makefile`, цель `install`: `install -d` создаёт `$(LIBEXEC)`, `$(DATADIR)` и подкаталоги, но не `$(PREFIX)/bin`. На чистом macOS (Homebrew в `/opt/homebrew`) `/usr/local/bin` не существует.
+- **Фикс:** в `Makefile` в `install -d` добавлен `"$(PREFIX)/bin"`.
+- **Проверка:** повторный `make install` на этой машине (после фикса).
+
+### F-02 — `zaprctl doctor` ложно ругается на anchor при wildcard-схеме — OPEN
+- **Симптом:** `[FAIL] Our anchor is not referenced anywhere`, хотя демон грузит правила в `com.apple/zapret-mac`, а `anchor "com.apple/*"` в стоковом `/etc/pf.conf` их вычисляет (подтверждено `zaprctl probe`, стадия 5, macOS 27.0.1).
+- **Где:** `internal/diag/doctor.go:959` — проверка ищет только буквальное имя anchor в `pf.conf` / ruleset, не учитывает wildcard `com.apple/*` (и `rdr-anchor`).
+- **План:** научить диагностику понимать wildcard-subanchor, как это уже делает `PF.Verify` / `netcfg`.
+
+### F-03 — `internal/transport/divert` использует pflog/BPF, а probe и docs — route-to/utun — OPEN
+- **Симптом:** боевой транспорт 0.2.0 в `divert.go` создаёт `pflogN`, ставит `block out log (all, to pflogN) quick ...` (`netcfg.LogDropRules`) и переинжектит через BPF. При этом `cmd/zaprctl/probe.go` проверяет только `route-to (utunN peer)` (стадии 4–9), а README, `docs/limits.md`, `docs/known-issues.md` описывают route-to/utun как основной datapath. `PFLOG_PORT_RU.md` описывает pflog.
+- **Последствие:** `zaprctl probe` PASS не доказывает работоспособность реального pflog-транспорта на macOS 27.0.1; документация противоречит коду.
+- **План:** добавить в probe стадию проверки pflog-перехвата/инъекции (или отдельный probe-режим) и синхронизировать docs.
+
+### F-04 — `docs/usage.md` пишет «21 стратегия», в `strategies/` их 22 — DOC
+- **Где:** `docs/usage.md` (раздел 2), `strategies/*.toml` (22 файла).
+- **План:** заменить на актуальное число или не зашивать число.
+
+### F-05 — `packaging/README.md` описывает правку `/etc/pf.conf` как обязательную — DOC
+- **Симптом:** «The daemon patches `/etc/pf.conf` once…», хотя по `docs/known-issues.md` (Update) и коду правила идут в `com.apple/zapret-mac` без правки `pf.conf`.
+- **План:** переписать под wildcard-subanchor, legacy-режим `ForcePfConfAnchor` упомянуть отдельно.
+
+### F-06 — module path указывает на upstream — PLAN
+- **Симптом:** `go.mod`: `module github.com/naladwepo/zapret-for-mac`, импорты по всему дереву.
+- **План:** переименовать под `github.com/zagreusz/zapret-for-mac` (или новое имя проекта), заменить импорты, обновить ldflags/доки.
+
+### F-07 — `internal/transport/divert` хранит мёртвое поле `utun` «для совместимости» — PLAN
+- **Где:** `divert.go:171` — `utun *utunHandle // legacy field kept for on-disk/API compatibility; unused by pflog transport`.
+- **План:** вычистить при рефакторинге, если нет внешних потребителей.
+
+---
+
+## 2. Результаты проверок на этой машине
+
+### 2026-12-15 — baseline
+- `go build ./...` — OK; `CGO_ENABLED=0 go test ./...` — все пакеты `ok` (Go 1.27.5).
+- `make build` — `bin/zapretd`, `bin/zaprctl`, `bin/batconv` (v0.2.0, arm64).
+- `sudo ./bin/zaprctl probe` — **10/10 PASS**, вердикт `full-parity-possible`, cleanup 9/9 ok, `/etc/pf.conf` sha256/mtime не изменились.
+  - **Оговорка:** на момент пробы активен VPN-маршрут по умолчанию `utun9` (Tailscale, `100.92.99.12`, exit node); probe предупредил, что стадии 5–9 мерили VPN-путь. Перед реальными тестами VPN/exit node выключить.
+  - `zaprctl vpn status`: `utun9 is not recognised as any known VPN` (Tailscale); `doctor` предупреждает про Tailscale и советует выключить exit node.
+- `make install` — первая попытка упала с F-01; после фикса повторяется.
+
+---
+
+## 3. План нашей версии (продукт)
+
+Цель: однокнопочное macOS-приложение с интерфейсом и понятными статусами поверх Go-демона.
+
+- Меню-бар приложение (SwiftUI `MenuBarExtra` / AppKit), иконка состояния: выключено / включено / ошибка.
+- Одна кнопка «Включить» / «Выключить» (через control-сокет демона `/var/run/zapret-mac.sock`).
+- Панель статуса: активный транспорт, стратегия, счётчики, состояние PF, VPN/Tailscale, DNS-утечки, кнопка «Проверить» (`zaprctl test`).
+- Установка в один клик: подписанный и нотаризованный `.dmg` с `.app`; один запрос пароля на установку LaunchDaemon.
+- Автоподбор стратегии (`autopick`) и реакция на смену сети/провайдера.
+- «Почему не работает» — человекочитаемая диагностика (`doctor`) внутри UI.
+- Приватность/антиутечки: DNS/DoH-проверки, поведение при падении демона/VPN, split-routing не только Happ.
