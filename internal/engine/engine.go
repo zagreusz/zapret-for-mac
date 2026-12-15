@@ -765,14 +765,15 @@ func counterValue(kind byte, f *desync.Flow, p *proto.Pkt) int {
 func (e *Engine) run(prof *strategy.Profile, c *desync.Ctx) (*desync.Plan, error) {
 	plan := &desync.Plan{}
 	for _, co := range prof.Ops {
-		// nfqws gates desync on a recognised L7 protocol unless
-		// --dpi-desync-any-protocol is set. Without this check a flow whose
-		// ClientHello we never saw (opened before the daemon started, or swept
-		// from the flow table while idle) still matches an ipset-only profile
-		// and has its encrypted application data split/faked, which resets the
-		// connection.
-		if !co.Params.AnyProtocol && c.Flow != nil &&
-			(c.Flow.L7 == 0 || c.Flow.L7 == proto.L7Unknown) {
+		// nfqws determines the L7 protocol from the CURRENT payload and skips
+		// desync ("not applying tampering to unknown protocol") unless
+		// --dpi-desync-any-protocol is set. The flow's L7 is sticky, so it can
+		// only be used to select the profile, never to gate ops: after a TLS
+		// ClientHello every later application-data record would otherwise be
+		// classified as TLS and get another 6 fake ClientHellos and a split,
+		// flooding the uplink with fake packets and slowing bulk transfers
+		// (e.g. YouTube playback) to a crawl.
+		if !co.Params.AnyProtocol && c.Info.Proto == proto.L7Unknown {
 			continue
 		}
 		c.Params = co.Params

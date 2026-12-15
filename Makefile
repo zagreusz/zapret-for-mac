@@ -16,6 +16,9 @@ LABEL     := io.zapretmac.zapretd
 # arm64-only by default (this is an Apple Silicon project); make ARCHS="arm64 amd64"
 # to get a universal binary.
 ARCHS     ?= arm64
+# Drop UDP/443 so browsers fall back to TCP instead of stalling on QUIC.
+# Set BLOCK_QUIC=0 to let QUIC through and desync it instead.
+BLOCK_QUIC ?= 1
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS   := -s -w -X main.version=$(VERSION)
 GOFLAGS   := CGO_ENABLED=0 GOOS=darwin
@@ -75,7 +78,7 @@ install: build
 	sudo install -m 0644 fakes/*.bin "$(DATADIR)/fakes/"
 	sudo install -m 0644 strategies/*.toml "$(DATADIR)/strategies/"
 	sudo $(LIBEXEC)/zapretd install-daemon --plist "$(PLIST)" --data "$(DATADIR)" \
-		--transport divert --allow-vpn
+		--transport divert --allow-vpn $(if $(filter 1,$(BLOCK_QUIC)),--block-quic)
 	@for attempt in 1 2 3 4 5; do \
 		sudo $(PREFIX)/bin/zaprctl use cloud-gaming && exit 0; \
 		sleep 1; \

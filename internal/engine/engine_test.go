@@ -1928,3 +1928,54 @@ func TestUnknownProtocolRequiresAnyProtocol(t *testing.T) {
 		}
 	})
 }
+
+// TestApplicationDataIsNotDesyncedAfterClientHello pins zapret's per-packet L7
+// gate: the flow keeps its sticky L7 for profile selection, but the ops must
+// run only on payloads that are themselves recognised (ClientHello). Encrypted
+// application data after the handshake must pass untouched unless the op opts
+// into any_protocol, otherwise every data record gets fake ClientHellos and a
+// split.
+func TestApplicationDataIsNotDesyncedAfterClientHello(t *testing.T) {
+	cli, srv := mustAddr(t, "192.0.2.10"), mustAddr(t, "198.51.100.7")
+	appData := []byte{0x17, 0x03, 0x03, 0x00, 0x10, 0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 7, 8}
+
+	t.Run("gated", func(t *testing.T) {
+		e := New(loadInline(t, unknownProtoGated), desync.FullCaps(), desync.FakeSet{})
+		hello := mkPkt(t, pktSpec{src: cli, dst: srv, sport: 42000, dport: 443, seq: 1000, ack: 1, payload: tlsHello("a.example")})
+		plan, err := e.OnTCP(hello)
+		if err != nil {
+			t.Fatalf("OnTCP(hello): %v", err)
+		}
+		if !hasSegs(plan) {
+			t.Fatalf("ClientHello was not desynced: %+v", plan)
+		}
+		// One past the hello's sequence space, like a real application record.
+		next := mkPkt(t, pktSpec{src: cli, dst: srv, sport: 42000, dport: 443, seq: 1200, ack: 1, payload: appData})
+		plan, err = e.OnTCP(next)
+		if err != nil {
+			t.Fatalf("OnTCP(appdata): %v", err)
+		}
+		if hasSegs(plan) || (plan != nil && plan.DropOriginal) {
+			t.Fatalf("application data was desynced: %+v", plan)
+		}
+		if f := flowState(t, e, keyOf(hello)); !f.Matched || f.L7 == proto.L7Unknown {
+			t.Fatalf("flow lost its sticky match/L7: %+v", f)
+		}
+	})
+
+	t.Run("any_protocol_runs", func(t *testing.T) {
+		e := New(loadInline(t, unknownProtoAny), desync.FullCaps(), desync.FakeSet{})
+		hello := mkPkt(t, pktSpec{src: cli, dst: srv, sport: 42001, dport: 443, seq: 1000, ack: 1, payload: tlsHello("a.example")})
+		if _, err := e.OnTCP(hello); err != nil {
+			t.Fatalf("OnTCP(hello): %v", err)
+		}
+		next := mkPkt(t, pktSpec{src: cli, dst: srv, sport: 42001, dport: 443, seq: 1200, ack: 1, payload: appData})
+		plan, err := e.OnTCP(next)
+		if err != nil {
+			t.Fatalf("OnTCP(appdata): %v", err)
+		}
+		if !hasSegs(plan) {
+			t.Fatalf("any_protocol did not desync application data: %+v", plan)
+		}
+	})
+}
