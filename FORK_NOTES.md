@@ -52,6 +52,22 @@ Go: 1.27.5 (Homebrew, `/opt/homebrew/bin`).
 - **Гипотезы:** (1) конкретная стратегия ALT3+Game не подходит под ТСПУ/провайдера для YouTube — нужен `autopick`/другая стратегия; (2) одновременно активен Tailscale exit node (`utun9` default route), а pflog-перехват ограничен `on en0` — трафик YouTube в него не попадал; (3) QUIC UDP/443 не блокируется и YouTube идёт по нему.
 - **План:** воспроизвести после переустановки с выключенным Tailscale exit node, прогнать `zaprctl test`, `zaprctl autopick`, проверить с `--block-quic`; выяснить причину обрыва AI-сервиса (какой профиль/list сработал).
 
+### F-10 — трафик opencode.ai / models.dev попадает в `ipset-all.txt` и рвётся при desync — FIXED (обход в списках)
+- **Симптом:** при активном zapret (и `cloud-gaming`, и `general-alt4`) YouTube/Discord работают, но сессия OpenCode (чат с AI) обрывается: `AI.Error: ECONNRESET`, `Failed to fetch models.dev`, update check timeout. Пользователь видит это как «агент пропал».
+- **Причина:** `opencode.ai` резолвится в Cloudflare-адреса `8.47.69.0`, `8.6.112.0` — они попадают в `8.0.0.0/9` из `lists/ipset-all.txt` (32 132 CIDR). `models.dev` → `172.67.220.122`, `104.21.51.36` попадают в `172.67.128.0/17` и `104.21.0.0/17` оттуда же. Профили p6/p7 (udp/tcp 443, `ipset = ipset-all`) считают эти соединения заблокированными и применяют fake/multisplit к TLS ClientHello/QUIC — соединение с Cloudflare рвётся.
+- **Фикс:** в `lists/list-exclude-user.txt` добавлены `opencode.ai` (suffix-match покрывает поддомены) и `models.dev`. `hostlist_exclude` проверяется в `MatchFilter` после извлечения SNI из ClientHello (`Classify` → `selectProfile`), поэтому профили p6/p7 исключают эти домены.
+- **Проверка:** требует переустановки (`make install` копирует обновлённые списки) и повторного теста чата при активном `general-alt4`.
+
+### F-11 — `general-alt` в `autopick` роняет control-пробы — OPEN
+- **Симптом:** `zaprctl autopick`: `strategy "general-alt" scored 0/4 targets ... (INVALID: control probes failed)`, `breaks traffic (controls recovered without it)`; в логе `datapath exited without an error — retrying`, затем автопереключение на `cloud-gaming`.
+- **Замечание:** control-адреса (`1.1.1.0/24`, `8.8.8.0/24` и т.п.) сами входят в `ipset-all.txt`, поэтому тоже могут попадать под desync-профили; но `cloud-gaming` их проходит, а `general-alt` — нет.
+- **План:** разобрать, какой профиль/оп `general-alt` (fakedsplit/fooling=ts/pattern 0x00) ломает соединения в pflog-транспорте; проверить `zaprctl explain general-alt`.
+
+### F-12 — дефолт `cloud-gaming` не работает для YouTube на сети пользователя — FIXED (выбором стратегии)
+- **Симптом:** `zaprctl test` с `cloud-gaming`: `youtube.com`, `youtubei api`, `googlevideo` — timeout (0 ms); `i.ytimg.com`, `youtu.be`, Discord, Google, Cloudflare — ok.
+- **Причина:** профиль p4 `cloud-gaming` для `list-google.txt` использует `fake (fooling=ts)` + `hostfakesplit (fooling=ts)`; на этом провайдере не срабатывает.
+- **Фикс:** `zaprctl autopick --suite all` перебрал стратегии: `general-alt4` — 4/4 targets (fake `fooling=badseq` + `multisplit`), остановился досрочно и активировал её. После этого YouTube заработал. В продукте автоподбор должен быть частью первичной настройки, а не ручным шагом.
+
 ---
 
 ## 2. Результаты проверок на этой машине

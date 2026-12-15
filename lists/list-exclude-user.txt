@@ -1,1 +1,3 @@
 # user exclusions
+opencode.ai
+models.dev
